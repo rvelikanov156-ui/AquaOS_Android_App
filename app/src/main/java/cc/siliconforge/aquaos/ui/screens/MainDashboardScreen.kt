@@ -128,64 +128,6 @@ fun MainDashboardScreen(
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AquariumWaterLevelIcon(state.aquariumWaterLevel)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Aquarium Water Level",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        Text(
-                            "${state.aquariumWaterLevel.coerceIn(0f, 100f).toInt()}%",
-                            color = Color.White,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Column {
-                            Text(
-                                "Ambient",
-                                color = Color.LightGray,
-                                fontSize = 12.sp
-                            )
-                            Text(
-                                "%.1f °C".format(state.bmp280Temperature),
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-                IconButton(onClick = { onOpenSettings(SystemSettingsSection.WaterLevel) }) {
-                    Text(
-                        text = "⚙️",
-                        fontSize = 22.sp,
-                        modifier = Modifier.semantics {
-                            contentDescription = "Aquarium Water Level settings"
-                        }
-                    )
-                }
-            }
-        }
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = CardDark),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -340,66 +282,6 @@ fun MainDashboardScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun AquariumWaterLevelIcon(levelPercent: Float) {
-    val normalizedLevel = levelPercent.coerceIn(0f, 100f) / 100f
-    val displayLevel = normalizedLevel * 100f
-
-    Canvas(
-        modifier = Modifier
-            .semantics {
-                contentDescription = "Aquarium water level: ${displayLevel.toInt()}%"
-            }
-            .width(82.dp)
-            .height(56.dp)
-    ) {
-        val inset = size.width * 0.06f
-        val tankTop = size.height * 0.12f
-        val tankBottom = size.height * 0.92f
-        val tankWidth = size.width - inset * 2f
-        val tankHeight = tankBottom - tankTop
-        val waterHeight = tankHeight * normalizedLevel
-        val waterTop = tankBottom - waterHeight
-        val cornerRadius = CornerRadius(size.minDimension * 0.08f)
-
-        clipRect(
-            left = inset,
-            top = tankTop,
-            right = size.width - inset,
-            bottom = tankBottom
-        ) {
-            drawRoundRect(
-                color = Color(0xFF29B6F6).copy(alpha = 0.25f),
-                topLeft = Offset(inset, tankTop),
-                size = Size(tankWidth, tankHeight),
-                cornerRadius = cornerRadius
-            )
-            if (waterHeight > 0f) {
-                drawRoundRect(
-                    color = Color(0xFF29B6F6),
-                    topLeft = Offset(inset, waterTop),
-                    size = Size(tankWidth, waterHeight),
-                    cornerRadius = cornerRadius
-                )
-            }
-        }
-
-        drawRoundRect(
-            color = Color.LightGray,
-            topLeft = Offset(inset, tankTop),
-            size = Size(tankWidth, tankHeight),
-            cornerRadius = cornerRadius,
-            style = Stroke(width = size.minDimension * 0.035f)
-        )
-        drawLine(
-            color = Color.LightGray,
-            start = Offset(inset * 0.45f, tankTop),
-            end = Offset(size.width - inset * 0.45f, tankTop),
-            strokeWidth = size.minDimension * 0.035f
-        )
     }
 }
 

@@ -70,8 +70,7 @@ enum class SystemSettingsSection {
     System,
     Lighting,
     Fan,
-    Mqtt,
-    WaterLevel
+    Mqtt
 }
 
 @Composable
@@ -140,150 +139,9 @@ fun SystemScreen(
                 discoveredDeviceId = mqttDeviceId,
                 onSave = onSaveMqttSettings
             )
-            SystemSettingsSection.WaterLevel -> WaterLevelSettings(viewModel)
         }
     }
 }
-
-@Composable
-private fun WaterLevelSettings(viewModel: AquaViewModel) {
-    val state by viewModel.uiState.collectAsState()
-    val isCalibrationPending = state.waterCalibrationResult == 1
-    val levelCm = if (state.isWaterLevelFresh && state.isWaterLevelValid) {
-        "%.1f cm".format(state.aquariumWaterLevelCm)
-    } else {
-        "-- cm"
-    }
-    val levelPercent = if (state.isWaterLevelFresh && state.isWaterLevelValid) {
-        "${state.aquariumWaterLevel.coerceAtLeast(0f).toInt()}%"
-    } else {
-        "--%"
-    }
-    val ambientTemperature = if (
-        state.isWaterLevelFresh && state.isWaterLevelTemperatureValid
-    ) {
-        "%.1f °C".format(state.bmp280Temperature)
-    } else {
-        "-- °C"
-    }
-    val atmosphericPressure = if (
-        state.isWaterLevelFresh && state.isWaterLevelPressureValid
-    ) {
-        "%.1f hPa".format(state.waterLevelPressureHpa)
-    } else {
-        "-- hPa"
-    }
-    val evaporatedLiters = if (
-        state.isWaterLevelFresh && state.isWaterEvaporatedValid
-    ) {
-        if (state.waterEvaporatedLiters < -0.05f) {
-            "+%.1f L (overflow)".format(-state.waterEvaporatedLiters)
-        } else {
-            "%.1f L".format(state.waterEvaporatedLiters.coerceAtLeast(0f))
-        }
-    } else {
-        "-- L"
-    }
-
-    SettingsColumn {
-        Text(
-            "Aquarium Water Level",
-            color = CyanAccent,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
-        )
-        SettingsCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Level:", color = Color.LightGray)
-                Text(levelCm, color = Color.White, fontWeight = FontWeight.SemiBold)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Level:", color = Color.LightGray)
-                Text(levelPercent, color = Color.White, fontWeight = FontWeight.SemiBold)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Evaporated:", color = Color.LightGray)
-                Text(
-                    evaporatedLiters,
-                    color = if (state.isWaterOverflow) Color(0xFFFF5252) else Color.White,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Temp. Ambient:", color = Color.LightGray)
-                Text(ambientTemperature, color = Color.White, fontWeight = FontWeight.SemiBold)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Pressure:", color = Color.LightGray)
-                Text(atmosphericPressure, color = Color.White, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        SettingsCard {
-            Text(
-                "Sensor Calibration",
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                waterCalibrationStatus(state),
-                color = Color.LightGray,
-                fontSize = 13.sp
-            )
-            Button(
-                onClick = { viewModel.calibrateWaterLevel("full") },
-                enabled = !isCalibrationPending,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = CyanAccent)
-            ) {
-                Text("Calibrate 100% (full tank)", color = Color.Black, fontWeight = FontWeight.Bold)
-            }
-            Button(
-                onClick = { viewModel.calibrateWaterLevel("safe") },
-                enabled = !isCalibrationPending,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF9800))
-            ) {
-                Text("Calibrate 0% (safe mark)", color = Color.Black, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-private fun waterCalibrationStatus(state: cc.siliconforge.aquaos.data.model.AquaStateDto): String =
-    when (state.waterCalibrationResult) {
-        1 -> if (state.waterCalibrationPoint == 1) "Capturing full level..." else "Capturing safe level..."
-        2 -> if (state.waterCalibrationPoint == 1) "100% saved" else "0% saved"
-        3 -> when (state.waterCalibrationFailureReason) {
-            2 -> "Sensor error; check echo"
-            3 -> "Level unstable; retry"
-            4 -> "Invalid full/safe pair"
-            5 -> "EEPROM save failed"
-            else -> "Calibration failed"
-        }
-        4 -> "Monitor did not respond"
-        else -> if (state.isWaterLevelValid && state.isWaterLevelCalibrationRequired) {
-            "Calibrate safe level"
-        } else if (state.isWaterLevelValid) {
-            "Both reference points ready"
-        } else {
-            "Calibrate full and safe levels"
-        }
-    }
 
 @Composable
 private fun MqttSettingsScreen(
