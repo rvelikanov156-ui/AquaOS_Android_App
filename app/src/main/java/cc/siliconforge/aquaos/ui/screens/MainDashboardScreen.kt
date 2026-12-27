@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +24,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +66,7 @@ fun MainDashboardScreen(
     showAccessPointButton: Boolean,
     isDemoMode: Boolean,
     onConnectToAccessPoint: () -> Unit,
+    onOpenCamera: () -> Unit,
     onOpenSettings: (SystemSettingsSection) -> Unit,
     onOpenSocketSettings: () -> Unit
 ) {
@@ -85,36 +90,48 @@ fun MainDashboardScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("AQUAOS SILICONFORGE", color = CyanAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(
-                text = "https://siliconforge.cc/",
-                color = CyanAccent,
-                fontSize = 13.sp,
-                textDecoration = TextDecoration.Underline,
-                modifier = Modifier.clickable { uriHandler.openUri("https://siliconforge.cc/") }
-            )
-            Text(
-                text = if (isDemoMode) "DEMO • Sample aquarium data"
-                else if (isConnected) "Online • AquaOS: ${state.formattedDeviceTime}"
-                else "Offline • Searching...",
-                color = if (isDemoMode || isConnected) GreenSync else Color(0xFFF44336),
-                fontSize = 13.sp
-            )
-            if (!isDemoMode && showAccessPointButton && !isConnected) {
-                Button(
-                    onClick = onConnectToAccessPoint,
-                    colors = ButtonDefaults.buttonColors(containerColor = CyanAccent)
-                ) {
-                    Text(
-                        "Connect to AquaOS Access Point",
-                        color = Color.Black,
-                        fontWeight = FontWeight.Bold
-                    )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("AQUAOS SILICONFORGE", color = CyanAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "https://siliconforge.cc/",
+                    color = CyanAccent,
+                    fontSize = 13.sp,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier.clickable { uriHandler.openUri("https://siliconforge.cc/") }
+                )
+                Text(
+                    text = if (isDemoMode) "DEMO • Sample aquarium data"
+                    else if (isConnected) "Online • AquaOS: ${state.formattedDeviceTime}"
+                    else "Offline • Searching...",
+                    color = if (isDemoMode || isConnected) GreenSync else Color(0xFFF44336),
+                    fontSize = 13.sp
+                )
+                if (!isDemoMode && showAccessPointButton && !isConnected) {
+                    Button(
+                        onClick = onConnectToAccessPoint,
+                        colors = ButtonDefaults.buttonColors(containerColor = CyanAccent)
+                    ) {
+                        Text(
+                            "Connect to AquaOS Access Point",
+                            color = Color.Black,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
+            }
+            IconButton(
+                onClick = onOpenCamera,
+                modifier = Modifier.align(Alignment.TopEnd)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Videocam,
+                    contentDescription = "Open camera",
+                    tint = CyanAccent
+                )
             }
         }
 

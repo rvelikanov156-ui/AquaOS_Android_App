@@ -1,6 +1,7 @@
 package cc.siliconforge.aquaos.ui.screens
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -71,6 +72,7 @@ enum class SystemSettingsSection {
     Lighting,
     Fan,
     Mqtt,
+    Camera,
     WaterLevel
 }
 
@@ -98,9 +100,18 @@ fun SystemScreen(
             .fillMaxSize()
             .background(BgDark)
     ) {
-        if (section == SystemSettingsSection.System || section == SystemSettingsSection.Mqtt) {
+        if (
+            section == SystemSettingsSection.System ||
+            section == SystemSettingsSection.Mqtt ||
+            section == SystemSettingsSection.Camera
+        ) {
             TabRow(
-                selectedTabIndex = if (section == SystemSettingsSection.System) 0 else 1,
+                selectedTabIndex = when (section) {
+                    SystemSettingsSection.System -> 0
+                    SystemSettingsSection.Mqtt -> 1
+                    SystemSettingsSection.Camera -> 2
+                    else -> 0
+                },
                 containerColor = CardDark,
                 contentColor = CyanAccent
             ) {
@@ -113,6 +124,11 @@ fun SystemScreen(
                     selected = section == SystemSettingsSection.Mqtt,
                     onClick = { onSectionChange(SystemSettingsSection.Mqtt) },
                     text = { Text("MQTT") }
+                )
+                Tab(
+                    selected = section == SystemSettingsSection.Camera,
+                    onClick = { onSectionChange(SystemSettingsSection.Camera) },
+                    text = { Text("Camera") }
                 )
             }
         }
@@ -140,7 +156,58 @@ fun SystemScreen(
                 discoveredDeviceId = mqttDeviceId,
                 onSave = onSaveMqttSettings
             )
+            SystemSettingsSection.Camera -> CameraSettings()
             SystemSettingsSection.WaterLevel -> WaterLevelSettings(viewModel)
+        }
+    }
+}
+
+@Composable
+private fun CameraSettings() {
+    val context = LocalContext.current
+    val appSettings = remember {
+        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+    }
+    var localUrl by remember {
+        mutableStateOf(appSettings.getString("camera_local_url", "").orEmpty())
+    }
+    var youtubeUrl by remember {
+        mutableStateOf(appSettings.getString("camera_youtube_url", "").orEmpty())
+    }
+
+    SettingsColumn {
+        Text("Camera Settings", color = CyanAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+        SettingsCard {
+            Text("Stream URLs", color = Color.White, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(
+                value = localUrl,
+                onValueChange = { localUrl = it },
+                label = { Text("Local Stream URL (MediaMTX)") },
+                placeholder = { Text("rtsp://192.168.0.220:8554/cam") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = youtubeUrl,
+                onValueChange = { youtubeUrl = it },
+                label = { Text("Remote Stream URL (YouTube)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            Button(
+                onClick = {
+                    appSettings.edit()
+                        .putString("camera_local_url", localUrl.trim())
+                        .putString("camera_youtube_url", youtubeUrl.trim())
+                        .apply()
+                    Toast.makeText(context, "Camera settings saved", Toast.LENGTH_SHORT).show()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = CyanAccent)
+            ) {
+                Text("Save", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

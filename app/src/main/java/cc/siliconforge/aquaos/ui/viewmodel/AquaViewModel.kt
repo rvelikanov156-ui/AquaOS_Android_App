@@ -1,20 +1,29 @@
 package cc.siliconforge.aquaos.ui.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cc.siliconforge.aquaos.data.model.AquaStateDto
+import cc.siliconforge.aquaos.data.model.CameraStateDto
 import cc.siliconforge.aquaos.data.network.AquaApiService
+import cc.siliconforge.aquaos.data.network.MqttTransport
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import java.util.Locale
 
 data class LightCommand(val isMoon: Boolean, val channel: Int, val value: Int)
+data class CameraCommand(val param: String, val value: String)
 
 @OptIn(FlowPreview::class)
-class AquaViewModel(private val api: AquaApiService) : ViewModel() {
+class AquaViewModel(
+    private val api: AquaApiService,
+    private val mqttTransport: MqttTransport,
+    context: Context
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AquaStateDto())
     val uiState: StateFlow<AquaStateDto> = _uiState.asStateFlow()
@@ -25,12 +34,25 @@ class AquaViewModel(private val api: AquaApiService) : ViewModel() {
     private val _toastMessage = MutableSharedFlow<String>()
     val toastMessage: SharedFlow<String> = _toastMessage.asSharedFlow()
 
+    val cameraState: StateFlow<CameraStateDto> = mqttTransport.cameraState
+    val cameraOnline: StateFlow<Boolean> = mqttTransport.cameraOnline
+
+    private val appSettings = context.applicationContext
+        .getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+    private val _cameraLocalUrl = MutableStateFlow("")
+    val cameraLocalUrl: StateFlow<String> = _cameraLocalUrl.asStateFlow()
+    private val _cameraYoutubeUrl = MutableStateFlow("")
+    val cameraYoutubeUrl: StateFlow<String> = _cameraYoutubeUrl.asStateFlow()
+
     private var isUserDraggingLight = false
     private val lightCommandFlow = MutableSharedFlow<LightCommand>(extraBufferCapacity = 16)
+    private val cameraCommandFlow = MutableSharedFlow<CameraCommand>(extraBufferCapacity = 16)
 
     init {
         startStatusPolling()
         observeLightCommands()
+        observeCameraCommands()
+        refreshCameraUrls()
     }
 
     private fun startStatusPolling() {
@@ -93,6 +115,92 @@ class AquaViewModel(private val api: AquaApiService) : ViewModel() {
                         else api.setMainLight(cmd.channel, cmd.value)
                     }
                 }
+        }
+    }
+
+    private fun observeCameraCommands() {
+        viewModelScope.launch {
+            cameraCommandFlow
+                .debounce(250L)
+                .collect { command ->
+                    runCatching {
+                        mqttTransport.ensureCameraMqttConnected()
+                        mqttTransport.sendCameraCommand(command.param, command.value)
+                    }.onFailure {
+                        _toastMessage.emit("Failed to send camera command")
+                    }
+                }
+        }
+    }
+
+    fun refreshCameraUrls() {
+        _cameraLocalUrl.value = appSettings.getString("camera_local_url", "").orEmpty()
+        _cameraYoutubeUrl.value = appSettings.getString("camera_youtube_url", "").orEmpty()
+    }
+
+    fun ensureCameraMqttConnected() {
+        viewModelScope.launch {
+            runCatching {
+                mqttTransport.ensureCameraMqttConnected()
+            }.onFailure {
+                _toastMessage.emit("Failed to connect camera MQTT")
+            }
+        }
+    }
+
+    fun requestCameraSync() {
+        viewModelScope.launch {
+            runCatching {
+                mqttTransport.ensureCameraMqttConnected()
+                mqttTransport.requestCameraSync()
+            }.onFailure {
+                _toastMessage.emit("Failed to sync camera")
+            }
+        }
+    }
+
+    fun sendCameraCommand(param: String, value: String) {
+        viewModelScope.launch {
+            runCatching {
+                mqttTransport.ensureCameraMqttConnected()
+                mqttTransport.sendCameraCommand(param, value)
+            }.onFailure {
+                _toastMessage.emit("Failed to send camera command")
+            }
+        }
+    }
+
+    fun sendCameraCommandDebounced(param: String, value: String) {
+        cameraCommandFlow.tryEmit(CameraCommand(param, value))
+    }
+
+    fun sendCameraFloatCommand(param: String, value: Float) {
+        sendCameraCommand(param, String.format(Locale.US, "%.2f", value))
+    }
+
+    fun sendCameraFloatCommandDebounced(param: String, value: Float) {
+        sendCameraCommandDebounced(param, String.format(Locale.US, "%.2f", value))
+    }
+
+    fun triggerCameraAutofocus() {
+        viewModelScope.launch {
+            runCatching {
+                mqttTransport.ensureCameraMqttConnected()
+                mqttTransport.triggerCameraAutofocus()
+            }.onFailure {
+                _toastMessage.emit("Failed to trigger camera autofocus")
+            }
+        }
+    }
+
+    fun resetCameraImageSettings() {
+        viewModelScope.launch {
+            runCatching {
+                mqttTransport.ensureCameraMqttConnected()
+                mqttTransport.resetCameraImageSettings()
+            }.onFailure {
+                _toastMessage.emit("Failed to reset camera settings")
+            }
         }
     }
 

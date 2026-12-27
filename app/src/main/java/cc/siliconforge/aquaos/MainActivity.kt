@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,6 +38,7 @@ import cc.siliconforge.aquaos.data.network.MqttAquaApiService
 import cc.siliconforge.aquaos.data.network.MqttSettings
 import cc.siliconforge.aquaos.data.network.MqttTransport
 import cc.siliconforge.aquaos.ui.screens.DoserScreen
+import cc.siliconforge.aquaos.ui.screens.CameraScreen
 import cc.siliconforge.aquaos.ui.screens.FeederScreen
 import cc.siliconforge.aquaos.ui.screens.MainDashboardScreen
 import cc.siliconforge.aquaos.ui.screens.ScheduleScreen
@@ -75,6 +77,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         isDemoMode = getSharedPreferences("app_settings", Context.MODE_PRIVATE)
@@ -106,17 +109,24 @@ class MainActivity : ComponentActivity() {
         if (!isDemoMode) startAquariumDiscovery()
 
         setContent {
-            val viewModel = remember { AquaViewModel(api) }
+            val viewModel = remember {
+                AquaViewModel(api, mqttTransport, applicationContext)
+            }
             val mqttBrokerConnected by mqttTransport.brokerConnected.collectAsState()
             val mqttDeviceOnlineState by mqttTransport.deviceOnline.collectAsState()
             val mqttDeviceId by mqttTransport.activeDeviceId.collectAsState()
             var currentTab by remember { mutableIntStateOf(0) }
+            var isCameraScreen by remember { mutableStateOf(false) }
             var systemSection by remember { mutableStateOf(SystemSettingsSection.System) }
             var areDaySlidersLocked by remember { mutableStateOf(true) }
             var areMoonSlidersLocked by remember { mutableStateOf(true) }
             val snackbarHostState = remember { SnackbarHostState() }
-            BackHandler(enabled = currentTab != 0) {
-                currentTab = 0
+            BackHandler(enabled = currentTab != 0 || isCameraScreen) {
+                if (isCameraScreen) {
+                    isCameraScreen = false
+                } else {
+                    currentTab = 0
+                }
             }
             val accessPointPermissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
@@ -171,7 +181,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     bottomBar = {
-                        NavigationBar(containerColor = Color(0xFF1E1E1E)) {
+                        if (!isCameraScreen) NavigationBar(containerColor = Color(0xFF1E1E1E)) {
                             NavigationBarItem(
                                 selected = currentTab == 0,
                                 onClick = { currentTab = 0 },
@@ -222,7 +232,12 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            when (currentTab) {
+                            if (isCameraScreen) {
+                                CameraScreen(
+                                    viewModel = viewModel,
+                                    onBack = { isCameraScreen = false }
+                                )
+                            } else when (currentTab) {
                                 0 -> MainDashboardScreen(
                                     viewModel = viewModel,
                                     showAccessPointButton = showAccessPointButton,
@@ -251,6 +266,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     },
+                                    onOpenCamera = { isCameraScreen = true },
                                     onOpenSocketSettings = { currentTab = 2 },
                                     onOpenSettings = { section ->
                                         systemSection = section

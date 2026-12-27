@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import cc.siliconforge.aquaos.data.model.AquaStateDto
+import cc.siliconforge.aquaos.data.model.CameraStateDto
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CompletableDeferred
@@ -17,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -75,6 +77,10 @@ class MqttTransport(context: Context) {
     val brokerConnected: StateFlow<Boolean> = _brokerConnected.asStateFlow()
     private val _deviceOnline = MutableStateFlow(false)
     val deviceOnline: StateFlow<Boolean> = _deviceOnline.asStateFlow()
+    private val _cameraState = MutableStateFlow(CameraStateDto())
+    val cameraState: StateFlow<CameraStateDto> = _cameraState.asStateFlow()
+    private val _cameraOnline = MutableStateFlow(false)
+    val cameraOnline: StateFlow<Boolean> = _cameraOnline.asStateFlow()
 
     @Volatile private var settings = MqttSettings()
     @Volatile private var discoveredDeviceId = ""
@@ -100,6 +106,17 @@ class MqttTransport(context: Context) {
     }
 
     fun currentSettings(): MqttSettings = settings
+
+    suspend fun ensureCameraMqttConnected() {
+        start()
+        val config = settings
+        if (!config.enabled || config.host.isBlank()) {
+            throw IOException("MQTT camera connection is not configured")
+        }
+        withTimeout(10_000L) {
+            brokerConnected.first { it }
+        }
+    }
 
     fun saveSettings(value: MqttSettings) {
         require(value.port in 1..65535)
@@ -179,7 +196,7 @@ class MqttTransport(context: Context) {
         while (true) {
             try {
                 val config = settings
-                if (config.enabled && config.host.isNotBlank() && effectiveDeviceId().isNotBlank()) {
+                if (config.enabled && config.host.isNotBlank()) {
                     ensureConnected(config)
                 } else {
                     disconnect()
@@ -188,6 +205,7 @@ class MqttTransport(context: Context) {
                 Log.e(TAG, "MQTT connection attempt failed", error)
                 _brokerConnected.value = false
                 _deviceOnline.value = false
+                _cameraOnline.value = false
             }
             delay(10_000L)
         }
@@ -205,13 +223,21 @@ class MqttTransport(context: Context) {
             val targetDeviceId = effectiveDeviceId()
             val uri = "${if (config.useTls) "ssl" else "tcp"}://${config.host.trim()}:${config.port}"
             val nextClient = MqttClient(uri, stableClientId, MemoryPersistence())
-            responseTopic = "aquaos/$targetDeviceId/response/$stableClientId"
+            responseTopic = if (targetDeviceId.isBlank()) {
+                ""
+            } else {
+                "aquaos/$targetDeviceId/response/$stableClientId"
+            }
             nextClient.setCallback(object : MqttCallbackExtended {
                 override fun connectComplete(reconnect: Boolean, serverURI: String) {
-                    _brokerConnected.value = true
                     try {
-                        nextClient.subscribe("aquaos/$targetDeviceId/availability", 1)
-                        nextClient.subscribe(responseTopic, 1)
+                        nextClient.subscribe("aquaos/cam/status", 1)
+                        nextClient.subscribe("aquaos/cam/availability", 1)
+                        if (targetDeviceId.isNotBlank()) {
+                            nextClient.subscribe("aquaos/$targetDeviceId/availability", 1)
+                            if (responseTopic.isNotBlank()) nextClient.subscribe(responseTopic, 1)
+                        }
+                        _brokerConnected.value = true
                     } catch (_: Exception) {
                         _brokerConnected.value = false
                         Log.e(TAG, "Could not subscribe to AquaOS MQTT topics")
@@ -221,16 +247,30 @@ class MqttTransport(context: Context) {
                 override fun connectionLost(cause: Throwable?) {
                     _brokerConnected.value = false
                     _deviceOnline.value = false
+                    _cameraOnline.value = false
                     if (cause != null) Log.e(TAG, "MQTT connection lost", cause)
                 }
 
                 override fun messageArrived(topic: String, message: MqttMessage) {
                     val payload = String(message.payload, Charsets.UTF_8)
+                    if (topic == "aquaos/cam/status") {
+                        try {
+                            val parsed = gson.fromJson(payload, CameraStateDto::class.java)
+                            if (parsed != null) _cameraState.value = parsed
+                        } catch (error: Exception) {
+                            Log.e(TAG, "Could not parse camera status", error)
+                        }
+                        return
+                    }
+                    if (topic == "aquaos/cam/availability") {
+                        _cameraOnline.value = payload.trim() == "online"
+                        return
+                    }
                     if (topic == "aquaos/$targetDeviceId/availability") {
                         _deviceOnline.value = payload == "online"
                         return
                     }
-                    if (topic != responseTopic) return
+                    if (responseTopic.isBlank() || topic != responseTopic) return
                     try {
                         val response = gson.fromJson(payload, JsonObject::class.java)
                         val requestId = response.get("requestId")?.asString ?: return
@@ -279,7 +319,39 @@ class MqttTransport(context: Context) {
             client = null
             _brokerConnected.value = false
             _deviceOnline.value = false
+            _cameraOnline.value = false
         }
+    }
+
+    fun requestCameraSync() {
+        sendCameraCommand("sync", "1")
+    }
+
+    fun sendCameraCommand(param: String, value: String) {
+        require(param.isNotBlank()) { "Camera command parameter must not be blank" }
+        val activeClient = client?.takeIf { it.isConnected }
+            ?: throw IOException("MQTT is not connected")
+        val message = MqttMessage(value.toByteArray(Charsets.UTF_8)).apply {
+            qos = 1
+            isRetained = false
+        }
+        activeClient.publish("aquaos/cam/cmd/$param", message)
+    }
+
+    fun triggerCameraAutofocus() {
+        sendCameraCommand("af_trigger", "true")
+    }
+
+    fun resetCameraImageSettings() {
+        val args = JsonObject().apply {
+            addProperty("ev", 0.0)
+            addProperty("exposure", "normal")
+            addProperty("brightness", 0.0)
+            addProperty("contrast", 1.0)
+            addProperty("saturation", 1.0)
+            addProperty("sharpness", 1.0)
+        }
+        sendCameraCommand("raw", gson.toJson(args))
     }
 
     fun close() {
